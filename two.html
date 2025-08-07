@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Floor Plans Viewer</title>
+  <style>
+    body {
+      font-family: Arial;
+      text-align: center;
+    }
+    #floor-image {
+      width: 90%;
+      max-width: 800px;
+      margin-top: 20px;
+      border: 2px solid #444;
+    }
+    .buttons {
+      margin-top: 20px;
+    }
+    button {
+      margin: 5px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>College Floor Maps</h1>
+
+  <div class="buttons">
+    <button onclick="showFloor('ground')">Ground Floor</button>
+    <button onclick="showFloor('first')">First Floor</button>
+    <button onclick="showFloor('second')">Second Floor</button>
+  </div>
+
+  <img id="floor-image" src="ground.jpeg" alt="Floor Plan">
+
+  <script>
+    function showFloor(floor) {
+      const img = document.getElementById('floor-image');
+      img.src = floor + '.png';
+img.src = floor + '.jpeg';
+      img.alt = floor.charAt(0).toUpperCase() + floor.slice(1) + ' Floor';
+    }
+  </script>
+
+</body>
+</html>

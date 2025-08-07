@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>College Indoor Navigation (Canvas)</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f4f8; /* Light blue-gray background */
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+        }
+
+        .container {
+            background-color: #ffffff;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 1000px;
+            box-sizing: border-box;
+            border: 1px solid #e2e8f0;
+        }
+
+        h1 {
+            text-align: center;
+            color: #2d3748;
+            margin-bottom: 25px;
+            font-size: 1.8rem;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            margin-bottom: 5px;
+            color: #4a5568;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            border: 1px solid #cbd5e0;
+            border-radius: 8px;
+            font-size: 1rem;
+            color: #2d3748;
+            background-color: #fff;
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+        }
+
+        select:focus, button:focus {
+            outline: none;
+            border-color: #4299e1;
+            box-shadow: 0 0 0 2px rgba(66, 153, 225, 0.5);
+        }
+
+        button {
+            background-color: #4299e1;
+            color: white;
+            font-weight: 700;
+            border: none;
+        }
+
+        button:hover {
+            background-color: #3182ce;
+        }
+
+        .floor-selector {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .floor-btn {
+            margin: 0 5px;
+            padding: 10px 20px;
+            background-color: #e2e8f0;
+            color: #4a5568;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.2s;
+        }
+
+        .floor-btn.active {
+            background-color: #4299e1;
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 2px 5px rgba(66, 153, 225, 0.4);
+        }
+        
+        .message-box {
+            background-color: #fcebeb;
+            color: #9b2c2c;
+            border: 1px solid #f99a9a;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .floor-viewer {
+            position: relative;
+            width: 100%;
+            padding-top: 30%; /* Aspect ratio hack for responsive canvas */
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.1);
+        }
+
+        .floor-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease-in-out, filter 0.5s ease-in-out;
+            border-radius: 12px;
+            box-sizing: border-box;
+        }
+
+        .floor-canvas.active {
+            opacity: 1;
+            pointer-events: all;
+            filter: blur(0px);
+        }
+
+        .floor-canvas.blurred {
+            filter: blur(3px);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>College Indoor Navigation (Canvas)</h1>
+
+        <div id="messageBox" class="message-box" style="display: none;"></div>
+
+        <div class="controls">
+            <div class="input-group">
+                <label for="startRoom">Start Room:</label>
+                <select id="startRoom"></select>
+            </div>
+            <div class="input-group">
+                <label for="destinationRoom">Destination Room:</label>
+                <select id="destinationRoom"></select>
+            </div>
+            <button id="showRouteBtn">Show Route</button>
+        </div>
+
+        <div class="floor-selector">
+            <button class="floor-btn active" data-floor="ground">Ground Floor</button>
+            <button class="floor-btn" data-floor="first">First Floor</button>
+            <button class="floor-btn" data-floor="second">Second Floor</button>
+        </div>
+
+        <div class="floor-viewer">
+            <canvas id="groundFloorCanvas" class="floor-canvas active"></canvas>
+            <canvas id="firstFloorCanvas" class="floor-canvas"></canvas>
+            <canvas id="secondFloorCanvas" class="floor-canvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const startRoomSelect = document.getElementById('startRoom');
+            const destinationRoomSelect = document.getElementById('destinationRoom');
+            const showRouteBtn = document.getElementById('showRouteBtn');
+            const floorButtons = document.querySelectorAll('.floor-btn');
+            const messageBox = document.getElementById('messageBox');
+
+            const floorCanvases = {
+                ground: document.getElementById('groundFloorCanvas'),
+                first: document.getElementById('firstFloorCanvas'),
+                second: document.getElementById('secondFloorCanvas'),
+            };
+            const floorContexts = {
+                ground: floorCanvases.ground.getContext('2d'),
+                first: floorCanvases.first.getContext('2d'),
+                second: floorCanvases.second.getContext('2d'),
+            };
+
+            const svgDataUris = {
+                ground: 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiID8+CjxzdmcgYmFzZVByb2ZpbGU9ImZ1bGwiIGhlaWdodD0iMzAwcHgiIHZlcnNpb249IjEuMSIgd2lkdGg9IjEwMDBweCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczpldj0iaHR0cDovL3d3dy53My5vcmcvMjAwMS94bWwtZXZlbnRzIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+CiAgICA8ZGVmcyAvPgogICAgPHRleHQgZm9udC1zaXplPSIxNnB4IiBmb250LXdlaWdodD0iYm9sZCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iNTAwIiB5PSIyMCI+R3JvdW5kIEZsb29yPC90ZXh0PgogICAgPHJlY3QgZmlsbD0iZ2FpbnNib3JvIiBoZWlnaHQ9IjQwIiB3aWR0aD0iODAwIiB4PSIxMDAiIHk9IjUwIiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRzdGVlbGJsdWUiIGhlaWdodD0iODAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxMDAiIHg9IjEwMCIgeT0iMTAwIiBpZD0iUmVjZXB0aW9uIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iMTUwLjAiIHk9IjE0MC4wIj5SZWNlcHRpb248L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjE0NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9ImxpZ2h0Ymx1ZSIgaGVpZ2h0PSI2MCIgc3Ryb2tlPSJibGFjayIgd2lkdGg9IjgwIiB4PSIyMTAiIHk9IjEwMCIgaWQ9IldhaXRpbmdBcmVhIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iMjUwLjAiIHk9IjEzMC4wIj5XYWl0aW5nIEFyZWE8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjI0NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9ImxpZ2h0Z3JlZW4iIGhlaWdodD0iMTAwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iMTgwIiB4PSIzMDAiIHk9IjEwMCIgaWQ9IkcxMDEiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSIzOTAuMCIgeT0iMTUwLjAiPkcxMDE8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjM4NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9ImxpZ2h0Z3JlZW4iIGhlaWdodD0iMTAwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iMTgwIiB4PSI0OTAiIHk9IjEwMCIgaWQ9IkcxMDIiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSI1ODAuMCIgeT0iMTUwLjAiPkcxMDI8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjU3NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9InBsdW0iIGhlaWdodD0iODAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxMjAiIHg9IjY4MCIgeT0iMTAwIiBpZD0iU3RhZmZSb29tIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iNzQwLjAiIHk9IjE0MC4wIj5TdGFmZiBSb29tPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI3MzUuMCIgeT0iOTgiIC8+CiAgICA8cmVjdCBmaWxsPSJwaW5rIiBoZWlnaHQ9IjQwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iNDAiIHg9IjgxMCIgeT0iMTAwIiBpZD0iR19NV2FzaCIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9IjgzMC4wIiB5PSIxMjAuMCI+TSBXYXNoPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI4MjUuMCIgeT0iOTgiIC8+CiAgICA8cmVjdCBmaWxsPSJwaW5rIiBoZWlnaHQ9IjQwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iNDAiIHg9Ijg2MCIgeT0iMTAwIiBpZD0iR19GV2FzaCIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9Ijg4MC4wIiB5PSIxMjAuMCI+RiBXYXNoPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI4NzUuMCIgeT0iOTgiIC8+CiAgICA8cmVjdCBmaWxsPSJsaWdodGdyYXkiIGhlaWdodD0iODAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI2MCIgeD0iOTEwIiB5PSIxMDAiIGlkPSJHX1N0YWlycyIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9Ijk0MC4wIiB5PSIxNDAuMCI+U3RhaXJzPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI5MzUuMCIgeT0iOTgiIC8+Cjwvc3ZnPg==',
+                first: 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiID8+CjxzdmcgYmFzZVByb2ZpbGU9ImZ1bGwiIGhlaWdodD0iMzAwcHgiIHZlcnNpb249IjEuMSIgd2lkdGg9IjEwMDBweCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczpldj0iaHR0cDovL3d3dy53My5vcmcvMjAwMS94bWwtZXZlbnRzIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+CiAgICA8ZGVmcyAvPgogICAgPHRleHQgZm9udC1zaXplPSIxNnB4IiBmb250LXdlaWdodD0iYm9sZCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iNTAwIiB5PSIyMCI+Rmlyc3QgRmxvb3I8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJnY2FpbnNib3JvIiBoZWlnaHQ9IjQwIiB3aWR0aD0iODAwIiB4PSIxMDAiIHk9IjUwIiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRncmVlbiIgaGVpZ2h0PSIxMDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxODAiIHg9IjEwMCIgeT0iMTAwIiBpZD0iRjIwMSIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9IjE5MC4wIiB5PSIxNTAuMCI+RjIwMTwvdGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjQiIHdpZHRoPSIxMCIgeD0iMTg1LjAiIHk9Ijk4IiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRncmVlbiIgaGVpZ2h0PSIxMDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxODAiIHg9IjI5MCIgeT0iMTAwIiBpZD0iRjIwMiIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9IjM4MC4wIiB5PSIxNTAuMCI+RjIwMjwvdGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjQiIHdpZHRoPSIxMCIgeD0iMzc1LjAiIHk9Ijk4IiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRncmVlbiIgaGVpZ2h0PSIxMDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxODAiIHg9IjQ4MCIgeT0iMTAwIiBpZD0iRjIwMyIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9IjU3MC4wIiB5PSIxNTAuMCI+RjIwMzwvdGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjQiIHdpZHRoPSIxMCIgeD0iNTY1LjAiIHk9Ijk4IiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRncmVlbiIgaGVpZ2h0PSIxMDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxODAiIHg9IjY3MCIgeT0iMTAwIiBpZD0iRjIwNCIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9Ijc2MC4wIiB5PSIxNTAuMCI+RjIwNDwvdGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjQiIHdpZHRoPSIxMCIgeD0iNzU1LjAiIHk9Ijk4IiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRzYWxtb24iIGhlaWdodD0iODAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIxNDAiIHg9Ijg2MCIgeT0iMjEwIiBpZD0iQ29tcHV0ZXJMYWIiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSI5MzAuMCIgeT0iMjUwLjAiPkNvbXB1dGVyIExhYjwv dGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjEwIiB3aWR0aD0iNCIgeD0iODU4IiB5PSIyNDUuMCIgLz4KICAgIDxyZWN0IGZpbGw9InBpbmciIGhlaWdodD0iNDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI0MCIgeD0iODEwIiB5PSIxMDAiIGlkPSJGX01XYXNoIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iODMwLjAiIHk9IjEyMC4wIj5NIFdhc2g8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjgyNS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9InBpbmciIGhlaWdodD0iNDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI0MCIgeD0iODYwIiB5PSIxMDAiIGlkPSJGX0ZXYXNoIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iODgwLjAiIHk9IjEyMC4wIj5GIFdhc2g8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9Ijg3NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9ImxpZ2h0Z3JheSIgaGVpZ2h0PSI4MCIgc3Ryb2tlPSJibGFjayIgd2lkdGg9IjYwIiB4PSI5MTAiIHk9IjEwMCIgaWQ9IkZfU3RhaXJzIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iOTQwLjAiIHk9IjE0MC4wIj5TdGFpcnM8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjkzNS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9Im1lZGl1bW9yY2hpZCIgaGVpZ2h0PSI0MCIgc3Ryb2tlPSJibGFjayIgd2lkdGg9IjUwIiB4PSI3NTAiIHk9IjIxMCIgaWQ9IkZDYWJpbiIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9Ijc3NS4wIiB5PSIyMzAuMCI+Q2FiaW48L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9Ijc3MC4wIiB5PSIyMDgiIC8+Cjwvc3ZnPg==',
+                second: 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiID8+CjxzdmcgYmFzZVByb2ZpbGU9ImZ1bGwiIGhlaWdodD0iMzAwcHgiIHZlcnNpb249IjEuMSIgd2lkdGg9IjEwMDBweCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczpldj0iaHR0cDovL3d3dy53My5vcmcvMjAwMS94bWwtZXZlbnRzIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+CiAgICA8ZGVmcyAvPgogICAgPHRleHQgZm9udC1zaXplPSIxNnB4IiBmb250LXdlaWdodD0iYm9sZCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iNTAwIiB5PSIyMCI+U2Vjb25kIEZsb29yPC90ZXh0PgogICAgPHJlY3QgZmlsbD0iZ2FpbnNib3JvIiBoZWlnaHQ9IjQwIiB3aWR0aD0iODAwIiB4PSIxMDAiIHk9IjUwIiAvPgogICAgPHJlY3QgZmlsbD0ia2hha2kiIGhlaWdodD0iMTAwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iMTgwIiB4PSIxMDAiIHk9IjEwMCIgaWQ9IkxpYnJhcnkiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSIxOTAuMCIgeT0iMTUwLjAiPkxpYnJhcnk8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjE4NS4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9IndoZWF0IiBoZWlnaHQ9IjgwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iMTMwIiB4PSIyOTAiIHk9IjEwMCIgaWQ9IlJlYWRpbmdSb29tIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iMzU1LjAiIHk9IjE0MC4wIj5SZWFkaW5nIFJvb208L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9IjM1MC4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9Im9yYW5nZSIgaGVpZ2h0PSIxMDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSIyMDAiIHg9IjQzMCIgeT0iMTAwIiBpZD0iU2VtaW5hckhhbGwiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSI1MzAuMCIgeT0iMTUwLjAiPlNlbWluYXIgSGFsbDwvdGV4dD4KICAgIDxyZWN0IGZpbGw9IndoaXRlIiBoZWlnaHQ9IjQiIHdpZHRoPSIxMCIgeD0iNTI1LjAiIHk9Ijk4IiAvPgogICAgPHJlY3QgZmlsbD0ibGlnaHRncmVlbiIgaGVpZ2h0PSI4MCIgc3Ryb2tlPSJibGFjayIgd2lkdGg9IjEzMCIgeD0iNjQwIiB5PSIxMDAiIGlkPSJTMzA1IiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iNzA1LjAiIHk9IjE0MC4wIj5TMzAxPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI3MDAuMCIgeT0iOTgiIC8+CiAgICA8cmVjdCBmaWxsPSJsaWdodGdyZWVuIiBoZWlnaHQ9IjgwIiBzdHJva2U9ImJsYWNrIiB3aWR0aD0iMTMwIiB4PSI3ODAiIHk9IjEwMCIgaWQ9IlMzMDIiIC8+CiAgICA8dGV4dCBhbGlnbm1lbnQtYmFzZWxpbmU9Im1pZGRsZSIgZm9udC1zaXplPSIxMnB4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiB4PSI4NDUuMCIgeT0iMTQwLjAiPlMzMDI8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSI0IiB3aWR0aD0iMTAiIHg9Ijg0MC4wIiB5PSI5OCIgLz4KICAgIDxyZWN0IGZpbGw9InBpbmciIGhlaWdodD0iNDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI0MCIgeD0iODEwIiB5PSIyMDAiIGlkPSJTX01XYXNoIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iODMwLjAiIHk9IjIyMC4wIj5NIFdhc2g8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSIxMCIgd2lkdGg9IjQiIHg9Ijg2MC4wIiB5PSIyMTUuMCIgLz4KICAgIDxyZWN0IGZpbGw9InBpbmciIGhlaWdodD0iNDAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI0MCIgeD0iODYwIiB5PSIyMDAiIGlkPSJTX0ZXYXNoIiAvPgogICAgPHRleHQgYWxpZ25tZW50LWJhc2VsaW5lPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTJweCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgeD0iODgwLjAiIHk9IjIyMC4wIj5GIFdhc2g8L3RleHQ+CiAgICA8cmVjdCBmaWxsPSJ3aGl0ZSIgaGVpZ2h0PSIxMCIgd2lkdGg9IjQiIHg9Ijg1OCIgeT0iMjE1LjAiIC8+CiAgICA8cmVjdCBmaWxsPSJsaWdodGdyYXkiIGhlaWdodD0iODAiIHN0cm9rZT0iYmxhY2siIHdpZHRoPSI2MCIgeD0iOTEwIiB5PSIxMDAiIGlkPSJTX1N0YWlycyIgLz4KICAgIDx0ZXh0IGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmb250LXNpemU9IjEycHgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIHg9Ijk0MC4wIiB5PSIxNDAuMCI+U3RhaXJzPC90ZXh0PgogICAgPHJlY3QgZmlsbD0id2hpdGUiIGhlaWdodD0iNCIgd2lkdGg9IjEwIiB4PSI5MzUuMCIgeT0iOTgiIC8+Cjwvc3ZnPg==',
+            };
+
+            const svgImageCache = {};
+            let activeFloor = 'ground';
+            let currentPath = [];
+            let animationFrameId = null;
+            let markerScale = 1;
+            let scaleDirection = 1;
+
+            const pathColors = {
+                'ground': '#ff0000', // Red
+                'first': '#3182ce',  // Blue
+                'second': '#38a169', // Green
+            };
+
+            // Enhanced building graph with precise corridor and entrance points
+            const buildingGraph = {
+                nodes: {
+                    // Ground Floor Nodes
+                    'G_C_ENT_WEST': { x: 150, y: 70, floor: 'ground', connections: ['Reception', 'WaitingArea', 'G_C_1'] },
+                    'G_C_1': { x: 285, y: 70, floor: 'ground', connections: ['G_C_ENT_WEST', 'G101', 'G_C_2'] },
+                    'G_C_2': { x: 440, y: 70, floor: 'ground', connections: ['G_C_1', 'G101', 'G102', 'G_C_3'] },
+                    'G_C_3': { x: 635, y: 70, floor: 'ground', connections: ['G_C_2', 'G102', 'StaffRoom', 'G_C_4'] },
+                    'G_C_4': { x: 790, y: 70, floor: 'ground', connections: ['G_C_3', 'StaffRoom', 'G_MWash', 'G_C_5'] },
+                    'G_C_5': { x: 845, y: 70, floor: 'ground', connections: ['G_C_4', 'G_MWash', 'G_FWash', 'G_Stairs'] },
+
+                    'Reception': { x: 145, y: 98, floor: 'ground', connections: ['G_C_ENT_WEST'], label: 'Reception', type: 'room' },
+                    'WaitingArea': { x: 245, y: 98, floor: 'ground', connections: ['G_C_ENT_WEST', 'G101'], label: 'Waiting Area', type: 'room' },
+                    'G101': { x: 385, y: 98, floor: 'ground', connections: ['G_C_1', 'G_C_2', 'WaitingArea'], label: 'Room G101', type: 'room' },
+                    'G102': { x: 575, y: 98, floor: 'ground', connections: ['G_C_2', 'G_C_3'], label: 'Room G102', type: 'room' },
+                    'StaffRoom': { x: 735, y: 98, floor: 'ground', connections: ['G_C_3', 'G_C_4'], label: 'Staff Room', type: 'room' },
+                    'G_MWash': { x: 825, y: 98, floor: 'ground', connections: ['G_C_4', 'G_C_5'], label: 'Male Washroom (G)', type: 'room' },
+                    'G_FWash': { x: 875, y: 98, floor: 'ground', connections: ['G_C_5'], label: 'Female Washroom (G)', type: 'room' },
+                    'G_Stairs': { x: 935, y: 98, floor: 'ground', connections: ['G_C_5', 'F_Stairs'], label: 'Stairs', type: 'stairs' },
+
+                    // First Floor Nodes
+                    'F_C_ENT_WEST': { x: 190, y: 70, floor: 'first', connections: ['F201', 'F_C_1'] },
+                    'F_C_1': { x: 380, y: 70, floor: 'first', connections: ['F_C_ENT_WEST', 'F201', 'F202', 'F_C_2'] },
+                    'F_C_2': { x: 570, y: 70, floor: 'first', connections: ['F_C_1', 'F202', 'F203', 'F_C_3'] },
+                    'F_C_3': { x: 760, y: 70, floor: 'first', connections: ['F_C_2', 'F203', 'F204', 'F_C_4'] },
+                    'F_C_4': { x: 845, y: 70, floor: 'first', connections: ['F_C_3', 'F204', 'F_MWash', 'F_C_5'] },
+                    'F_C_5': { x: 875, y: 70, floor: 'first', connections: ['F_C_4', 'F_MWash', 'F_FWash', 'F_Stairs', 'F_C_SOUTH'] },
+                    'F_C_SOUTH': { x: 800, y: 208, floor: 'first', connections: ['F_C_5', 'ComputerLab', 'FCabin'] },
+
+                    'F201': { x: 185, y: 98, floor: 'first', connections: ['F_C_ENT_WEST', 'F_C_1'], label: 'Room F201', type: 'room' },
+                    'F202': { x: 375, y: 98, floor: 'first', connections: ['F_C_1', 'F_C_2'], label: 'Room F202', type: 'room' },
+                    'F203': { x: 565, y: 98, floor: 'first', connections: ['F_C_2', 'F_C_3'], label: 'Room F203', type: 'room' },
+                    'F204': { x: 755, y: 98, floor: 'first', connections: ['F_C_3', 'F_C_4'], label: 'Room F204', type: 'room' },
+                    'F_MWash': { x: 825, y: 98, floor: 'first', connections: ['F_C_4', 'F_C_5'], label: 'Male Washroom (F)', type: 'room' },
+                    'F_FWash': { x: 875, y: 98, floor: 'first', connections: ['F_C_5'], label: 'Female Washroom (F)', type: 'room' },
+                    'F_Stairs': { x: 935, y: 98, floor: 'first', connections: ['F_C_5', 'G_Stairs', 'S_Stairs'], label: 'Stairs', type: 'stairs' },
+                    'ComputerLab': { x: 858, y: 245, floor: 'first', connections: ['F_C_SOUTH'], label: 'Computer Lab', type: 'room' },
+                    'FCabin': { x: 770, y: 208, floor: 'first', connections: ['F_C_SOUTH'], label: 'Cabin (F)', type: 'room' },
+
+                    // Second Floor Nodes
+                    'S_C_ENT_WEST': { x: 190, y: 70, floor: 'second', connections: ['Library', 'S_C_1'] },
+                    'S_C_1': { x: 350, y: 70, floor: 'second', connections: ['S_C_ENT_WEST', 'Library', 'ReadingRoom', 'S_C_2'] },
+                    'S_C_2': { x: 477.5, y: 70, floor: 'second', connections: ['S_C_1', 'ReadingRoom', 'SeminarHall', 'S_C_3'] },
+                    'S_C_3': { x: 672.5, y: 70, floor: 'second', connections: ['S_C_2', 'SeminarHall', 'S301', 'S302', 'S_C_4'] },
+                    'S_C_4': { x: 850, y: 70, floor: 'second', connections: ['S_C_3', 'S301', 'S302', 'S_Stairs', 'S_C_SOUTH'] },
+                    'S_C_SOUTH': { x: 835, y: 215, floor: 'second', connections: ['S_C_4', 'S_MWash', 'S_FWash'] },
+
+                    'Library': { x: 185, y: 98, floor: 'second', connections: ['S_C_ENT_WEST', 'S_C_1'], label: 'Library', type: 'room' },
+                    'ReadingRoom': { x: 350, y: 98, floor: 'second', connections: ['S_C_1', 'S_C_2'], label: 'Reading Room', type: 'room' },
+                    'SeminarHall': { x: 525, y: 98, floor: 'second', connections: ['S_C_2', 'S_C_3'], label: 'Seminar Hall', type: 'room' },
+                    'S301': { x: 700, y: 98, floor: 'second', connections: ['S_C_3', 'S_C_4'], label: 'Room S301', type: 'room' },
+                    'S302': { x: 840, y: 98, floor: 'second', connections: ['S_C_3', 'S_C_4'], label: 'Room S302', type: 'room' },
+                    'S_MWash': { x: 808, y: 215, floor: 'second', connections: ['S_C_SOUTH'], label: 'Male Washroom (S)', type: 'room' },
+                    'S_FWash': { x: 858, y: 215, floor: 'second', connections: ['S_C_SOUTH'], label: 'Female Washroom (S)', type: 'room' },
+                    'S_Stairs': { x: 935, y: 98, floor: 'second', connections: ['S_C_4', 'F_Stairs'], label: 'Stairs', type: 'stairs' },
+                },
+                rooms: [
+                    'Reception', 'WaitingArea', 'G101', 'G102', 'StaffRoom', 'G_MWash', 'G_FWash',
+                    'F201', 'F202', 'F203', 'F204', 'ComputerLab', 'F_MWash', 'F_FWash', 'FCabin',
+                    'Library', 'ReadingRoom', 'SeminarHall', 'S301', 'S302', 'S_MWash', 'S_FWash'
+                ]
+            };
+            
+            // Dijkstra's algorithm for finding the shortest path
+            function findShortestPath(startNode, endNode) {
+                const distances = {};
+                const previous = {};
+                const q = new Set();
+                for (const node in buildingGraph.nodes) {
+                    distances[node] = Infinity;
+                    previous[node] = null;
+                    q.add(node);
+                }
+                distances[startNode] = 0;
+
+                while (q.size > 0) {
+                    let minDistanceNode = null;
+                    for (const node of q) {
+                        if (minDistanceNode === null || distances[node] < distances[minDistanceNode]) {
+                            minDistanceNode = node;
+                        }
+                    }
+
+                    if (minDistanceNode === null || distances[minDistanceNode] === Infinity) {
+                        break;
+                    }
+
+                    q.delete(minDistanceNode);
+
+                    if (minDistanceNode === endNode) {
+                        break;
+                    }
+
+                    for (const neighbor of buildingGraph.nodes[minDistanceNode].connections) {
+                        if (q.has(neighbor)) {
+                            const nodeA = buildingGraph.nodes[minDistanceNode];
+                            const nodeB = buildingGraph.nodes[neighbor];
+                            let dist;
+                            if (nodeA.floor !== nodeB.floor && (nodeA.type === 'stairs' || nodeB.type === 'stairs')) {
+                                dist = 500; // High symbolic cost for taking stairs
+                            } else {
+                                dist = Math.sqrt(Math.pow(nodeA.x - nodeB.x, 2) + Math.pow(nodeA.y - nodeB.y, 2));
+                            }
+                            const newDistance = distances[minDistanceNode] + dist;
+                            if (newDistance < distances[neighbor]) {
+                                distances[neighbor] = newDistance;
+                                previous[neighbor] = minDistanceNode;
+                            }
+                        }
+                    }
+                }
+
+                const path = [];
+                let currentNode = endNode;
+                while (currentNode) {
+                    path.unshift(currentNode);
+                    currentNode = previous[currentNode];
+                }
+                return path;
+            }
+
+            // Load SVG data URIs into Image objects for canvas drawing
+            async function getSvgImage(floor) {
+                if (svgImageCache[floor]) {
+                    return svgImageCache[floor];
+                }
+
+                try {
+                    const svgUri = svgDataUris[floor];
+                    return new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const parser = new DOMParser();
+                            const svgDoc = parser.parseFromString(atob(svgUri.split(',')[1]), "image/svg+xml");
+                            const svgRoot = svgDoc.documentElement;
+                            let width = parseFloat(svgRoot.getAttribute('width')) || 1000;
+                            let height = parseFloat(svgRoot.getAttribute('height')) || 300;
+
+                            floorCanvases[floor].width = width;
+                            floorCanvases[floor].height = height;
+                            
+                            svgImageCache[floor] = img;
+                            resolve(img);
+                        };
+                        img.onerror = (e) => {
+                            console.error(`Error loading SVG as image for ${floor}:`, e);
+                            reject(e);
+                        };
+                        img.src = svgUri;
+                    });
+                } catch (error) {
+                    console.error(`Could not parse or process SVG data URI for ${floor}:`, error);
+                    return null;
+                }
+            }
+
+            // Draw the SVG background and then the path on the canvas
+            async function drawFloor(floor, pathNodes = []) {
+                const canvas = floorCanvases[floor];
+                const ctx = floorContexts[floor];
+
+                // Clear the canvas
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Draw the SVG background
+                const svgImage = await getSvgImage(floor);
+                if (svgImage) {
+                    ctx.drawImage(svgImage, 0, 0, canvas.width, canvas.height);
+                }
+
+                const floorPathNodes = pathNodes.filter(nodeId => buildingGraph.nodes[nodeId].floor === floor);
+
+                if (floorPathNodes.length > 1) {
+                    // Draw the path
+                    ctx.beginPath();
+                    const startNode = buildingGraph.nodes[floorPathNodes[0]];
+                    ctx.moveTo(startNode.x, startNode.y);
+
+                    for (let i = 1; i < floorPathNodes.length; i++) {
+                        const node = buildingGraph.nodes[floorPathNodes[i]];
+                        ctx.lineTo(node.x, node.y);
+                    }
+
+                    ctx.strokeStyle = pathColors[floor];
+                    ctx.lineWidth = 5;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.stroke();
+
+                    // Draw directional arrowhead at the end of the path on the current floor's segment
+                    const lastNode = buildingGraph.nodes[floorPathNodes[floorPathNodes.length - 1]];
+                    const secondLastNode = buildingGraph.nodes[floorPathNodes[floorPathNodes.length - 2]];
+                    drawArrowhead(ctx, secondLastNode, lastNode, pathColors[floor]);
+                }
+            }
+
+            // Draw an arrowhead at the end of a path segment
+            function drawArrowhead(ctx, fromNode, toNode, color) {
+                const headlen = 15; // length of head in pixels
+                const angle = Math.atan2(toNode.y - fromNode.y, toNode.x - fromNode.x);
+                ctx.beginPath();
+                ctx.moveTo(toNode.x, toNode.y);
+                ctx.lineTo(toNode.x - headlen * Math.cos(angle - Math.PI / 6), toNode.y - headlen * Math.sin(angle - Math.PI / 6));
+                ctx.moveTo(toNode.x, toNode.y);
+                ctx.lineTo(toNode.x - headlen * Math.cos(angle + Math.PI / 6), toNode.y - headlen * Math.sin(angle + Math.PI / 6));
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 5;
+                ctx.stroke();
+            }
+
+            // Animate markers
+            function animateMarkers() {
+                animationFrameId = requestAnimationFrame(animateMarkers);
+                const path = currentPath;
+                if (path.length === 0) return;
+
+                const startNodeId = path[0];
+                const destNodeId = path[path.length - 1];
+
+                drawAllFloors();
+
+                const startNode = buildingGraph.nodes[startNodeId];
+                const destNode = buildingGraph.nodes[destNodeId];
+
+                // Update scale for pulsating effect
+                markerScale += scaleDirection * 0.005;
+                if (markerScale > 1.2 || markerScale < 1) {
+                    scaleDirection *= -1;
+                }
+
+                // Draw start marker
+                if (startNode.floor === activeFloor) {
+                    drawMarker(floorContexts[startNode.floor], startNode.x, startNode.y, 'green', markerScale);
+                }
+
+                // Draw destination marker
+                if (destNode.floor === activeFloor) {
+                    drawMarker(floorContexts[destNode.floor], destNode.x, destNode.y, 'red', markerScale);
+                }
+                
+                // Draw stairs marker if path requires floor change
+                const isMultiFloor = startNode.floor !== destNode.floor;
+                if (isMultiFloor) {
+                    const stairsNode = buildingGraph.nodes[path.find(nodeId => buildingGraph.nodes[nodeId].type === 'stairs' && buildingGraph.nodes[nodeId].floor === activeFloor)];
+                    if (stairsNode) {
+                        drawMarker(floorContexts[stairsNode.floor], stairsNode.x, stairsNode.y, 'yellow', markerScale, true);
+                    }
+                }
+            }
+            
+            // Function to draw a pulsating marker
+            function drawMarker(ctx, x, y, color, scale, isStairs = false) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.translate(x, y);
+                ctx.scale(scale, scale);
+                ctx.arc(0, 0, 10, 0, 2 * Math.PI);
+                ctx.fillStyle = color;
+                ctx.fill();
+                ctx.restore();
+
+                // Draw an icon on the marker if it's a staircase
+                if (isStairs) {
+                    ctx.save();
+                    ctx.font = '12px Arial';
+                    ctx.fillStyle = 'black';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('🡓', x, y);
+                    ctx.restore();
+                }
+            }
+
+            // Populate the dropdowns with room data
+            function populateRoomDropdowns() {
+                const allRooms = buildingGraph.rooms.map(id => ({ id, label: buildingGraph.nodes[id].label }));
+                allRooms.sort((a, b) => a.label.localeCompare(b.label));
+
+                allRooms.forEach(room => {
+                    const option1 = document.createElement('option');
+                    option1.value = room.id;
+                    option1.textContent = room.label;
+                    startRoomSelect.appendChild(option1);
+
+                    const option2 = document.createElement('option');
+                    option2.value = room.id;
+                    option2.textContent = room.label;
+                    destinationRoomSelect.appendChild(option2);
+                });
+            }
+
+            // Function to draw all floors without redrawing the whole image
+            function drawAllFloors() {
+                Object.keys(floorCanvases).forEach(floor => {
+                    drawFloor(floor, currentPath);
+                });
+            }
+
+            // Update the display to show the correct floor and path
+            function updateFloorDisplay(targetFloor, path = []) {
+                activeFloor = targetFloor;
+                currentPath = path;
+
+                floorButtons.forEach(button => {
+                    button.classList.toggle('active', button.dataset.floor === targetFloor);
+                });
+
+                Object.keys(floorCanvases).forEach(floor => {
+                    const canvas = floorCanvases[floor];
+                    canvas.classList.toggle('active', floor === targetFloor);
+                    canvas.classList.toggle('blurred', path.length > 0 && floor !== targetFloor);
+                });
+
+                if (animationFrameId) {
+                    cancelAnimationFrame(animationFrameId);
+                }
+                animateMarkers();
+            }
+
+            // Event listener for the "Show Route" button
+            showRouteBtn.addEventListener('click', () => {
+                const startRoom = startRoomSelect.value;
+                const destinationRoom = destinationRoomSelect.value;
+
+                if (!startRoom || !destinationRoom) {
+                    messageBox.style.display = 'block';
+                    messageBox.textContent = 'Please select both start and destination rooms.';
+                    return;
+                }
+
+                if (startRoom === destinationRoom) {
+                    messageBox.style.display = 'block';
+                    messageBox.textContent = 'Start and Destination rooms are the same. No route needed.';
+                    currentPath = [startRoom];
+                    updateFloorDisplay(buildingGraph.nodes[startRoom].floor, currentPath);
+                    return;
+                }
+
+                messageBox.style.display = 'none';
+                const path = findShortestPath(startRoom, destinationRoom);
+
+                if (path.length > 0 && path[0] === startRoom && path[path.length - 1] === destinationRoom) {
+                    const startFloor = buildingGraph.nodes[startRoom].floor;
+                    const destFloor = buildingGraph.nodes[destinationRoom].floor;
+
+                    if (startFloor !== destFloor) {
+                        const stairsNodeId = path.find(nodeId => buildingGraph.nodes[nodeId].type === 'stairs' && buildingGraph.nodes[nodeId].floor === startFloor);
+                        messageBox.style.display = 'block';
+                        messageBox.textContent = `Please proceed to the stairs to continue to the ${destFloor} floor.`;
+                    }
+
+                    updateFloorDisplay(startFloor, path);
+                } else {
+                    messageBox.style.display = 'block';
+                    messageBox.textContent = 'No path found between the selected rooms. Please check connections.';
+                    currentPath = [];
+                    updateFloorDisplay(activeFloor, []);
+                }
+            });
+
+            // Event listeners for floor selection buttons
+            floorButtons.forEach(button => {
+                button.addEventListener('click', (event) => {
+                    const selectedFloor = event.target.dataset.floor;
+                    updateFloorDisplay(selectedFloor, currentPath);
+                });
+            });
+
+            // Initial setup
+            populateRoomDropdowns();
+            // Load all SVG images initially and set the ground floor as active
+            Promise.all([
+                getSvgImage('ground'),
+                getSvgImage('first'),
+                getSvgImage('second')
+            ]).then(() => {
+                updateFloorDisplay('ground');
+            }).catch(error => {
+                console.error("Failed to load one or more SVG images:", error);
+                messageBox.style.display = 'block';
+                messageBox.textContent = "Failed to load map data. Please check the console for details.";
+            });
+        });
+    </script>
+</body>
+</html>
